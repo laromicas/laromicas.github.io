@@ -1,5 +1,5 @@
 {
-  "range": "Systems!A1:E1187",
+  "range": "Systems!A1:E1188",
   "majorDimension": "ROWS",
   "values": [
     [
@@ -2400,6 +2400,13 @@
       "",
       "Timetop Gameking",
       "{\"company\": \"Timetop\", \"system\": \"GameKing\", \"system_type\": \"Handheld\"}",
+      "",
+      "Handheld"
+    ],
+    [
+      "Timetop",
+      "Gameking 3",
+      "",
       "",
       "Handheld"
     ],
