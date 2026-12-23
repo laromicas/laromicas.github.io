@@ -1,58 +1,109 @@
 #!/usr/bin/env python3
-"""Build data/v2/systems.json (datoso 2.x) from the Systems tab, columns A to F.
+"""Build data/v2/systems.json (datoso 2.x) from the SystemsV2 tab.
 
-Column F ("Override v2") replaces the Override cell for datoso 2.x when it has a value; datoso 1.x reads
-data/systems.json, which only has columns A to E. The output is a plain list of rows with the JSON cells parsed.
+A row with an empty "DAT system" is a system: its folders and its settings. Any other row is an alias: a name found
+in DATs ("DAT company", "DAT system") that goes to the system in "Company" and "System" and takes its settings, except
+those the alias sets itself. "Fixed type" (yes): Type also wins over a type in the DAT's own name. Tag cells
+have "tag = value", several separated by ";".
 The sheet is checked first: on any error nothing is written, so the last good file stays online.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
-COLUMNS = {'Company': 'company', 'Name': 'system', 'Override': 'override', 'Configs': 'extra_configs',
-           'SystemType': 'system_type'}
-OVERRIDE_V2 = 'Override v2'
-JSON_FIELDS = ('override', 'extra_configs')
+COLUMNS = ('Company', 'System', 'DAT company', 'DAT system', 'Collection', 'Suffix', 'Type', 'Fixed type', 'Tag type',
+           'Tag suffix')
+DEFAULT_SUFFIX = re.compile(r'Default suffix \((\w+)\)')  # one column per seed
 MIN_ROWS = 300  # fewer means a partial or empty answer from the API
 
 
-def cell(row, headers, name):
-    """Return a cell's text ('' when the row is shorter or the column does not exist)."""
-    index = headers.index(name) if name in headers else len(row)
-    return row[index].strip() if index < len(row) else ''
+def tag_rules(text, errors, where):
+    """Return {tag: value} from a tag cell."""
+    rules = {}
+    for rule in filter(None, map(str.strip, re.split(r'[;\n]', text))):
+        tag, equals, value = (part.strip() for part in rule.partition('='))
+        if not (tag and equals and value):
+            errors.append(f'{where}: "{rule}" is not "tag = value"')
+            continue
+        rules[tag] = value
+    return rules
+
+
+def read_rows(values, errors):
+    """Return the sheet's rows as dicts, with the settings parsed."""
+    headers = [header.strip() for header in values[0]]
+    if missing := [name for name in COLUMNS if name not in headers]:
+        errors.append(f'missing columns: {", ".join(missing)}')
+        return []
+    rows = []
+    for number, raw in enumerate(values[1:], start=2):
+        cells = dict.fromkeys(headers, '') | {header: text.strip() for header, text in zip(headers, raw)}
+        if not any(cells.values()):
+            continue
+        where = f'row {number} ({cells["DAT system"] or cells["System"]})'
+        if not cells['System']:
+            errors.append(f'{where}: System is empty')
+        rows.append({
+            'where': where, 'target': (cells['Company'] or None, cells['System']),
+            'dat': (cells['DAT company'] or None, cells['DAT system']) if cells['DAT system'] else None,
+            'collection': cells['Collection'], 'suffix': cells['Suffix'], 'type': cells['Type'],
+            'fixed': cells['Fixed type'].lower() == 'yes',
+            'empty_suffix': {match[1]: cells[header] for header in headers
+                             if (match := DEFAULT_SUFFIX.fullmatch(header)) and cells[header]},
+            'tag_type': tag_rules(cells['Tag type'], errors, where),
+            'tag_suffix': tag_rules(cells['Tag suffix'], errors, where),
+        })
+        if cells['Fixed type'].lower() not in ('', 'yes'):
+            errors.append(f'{where}: Fixed type is "yes" or empty')
+        if not cells['DAT system'] and (cells['DAT company'] or cells['Collection'] or cells['Suffix']):
+            errors.append(f'{where}: DAT company, Collection and Suffix are only for aliases (fill DAT system)')
+    return rows
+
+
+def output_row(row, system):
+    """Return the row datoso reads; an alias starts from its system's settings."""
+    company, name = row['dat'] or row['target']
+    out = {'company': company, 'system': name, 'system_type': row['type'] or system['type']}
+    override = {'modifier': out['system_type'] if row['fixed'] or system['fixed'] else None}
+    if row['dat']:
+        override |= {'company': row['target'][0], 'system': row['target'][1], 'collection': row['collection'],
+                     'suffix': row['suffix']}
+    if override := {key: value for key, value in override.items() if value}:
+        out['override'] = override
+    merged = {key: system[key] | row[key] for key in ('empty_suffix', 'tag_type', 'tag_suffix')}
+    if_suffix = {}
+    for key, name in (('tag_suffix', 'suffix'), ('tag_type', 'modifier')):
+        for tag, value in merged[key].items():
+            if_suffix.setdefault(tag, {})[name] = value
+    extra = {'empty_suffix': merged['empty_suffix'], 'if_suffix': if_suffix}
+    if extra := {key: value for key, value in extra.items() if value}:
+        out['extra_configs'] = extra
+    return out
 
 
 def build(data):
     """Return (rows, errors) for the raw answer of the Google Sheets API."""
-    values = data.get('values')
-    if not values:
+    if not data.get('values'):
         return [], [f'no rows in the answer: {json.dumps(data)[:200]}']
-    headers = [header.strip() for header in values[0]]
-    missing = [name for name in COLUMNS if name not in headers]
-    if missing:
-        return [], [f'missing columns: {", ".join(missing)}']
-    rows, errors = [], []
-    for number, raw in enumerate(values[1:], start=2):
-        if not any(value.strip() for value in raw):
-            continue
-        row = {'company': None}
-        for name, field in COLUMNS.items():
-            text = cell(raw, headers, name)
-            if field == 'override':
-                text = cell(raw, headers, OVERRIDE_V2) or text
-            if not text:
-                continue
-            if field in JSON_FIELDS:
-                try:
-                    text = json.loads(text)
-                except json.JSONDecodeError as exc:
-                    errors.append(f'row {number} ({cell(raw, headers, "Name")}): {field} is not valid JSON: {exc}')
-                    continue
-            row[field] = text
-        rows.append(row)
-    if len(rows) < MIN_ROWS:
-        errors.append(f'only {len(rows)} rows, expected at least {MIN_ROWS}')
-    return rows, errors
+    errors, seen, output = [], set(), []
+    rows = read_rows(data['values'], errors)
+    systems = {row['target']: row for row in rows if not row['dat']}
+    for row in rows:
+        found = row['dat'] or row['target']
+        if found in seen:
+            errors.append(f'{row["where"]}: {found} is there twice')
+        seen.add(found)
+        system = systems.get(row['target'])
+        if not system:
+            errors.append(f'{row["where"]}: there is no row for the system {row["target"]}')
+        elif not system['type']:
+            errors.append(f'{row["where"]}: Type is empty')
+        else:
+            output.append(output_row(row, system))
+    if not errors and len(output) < MIN_ROWS:
+        errors.append(f'only {len(output)} rows, expected at least {MIN_ROWS}')
+    return output, errors
 
 
 def main():

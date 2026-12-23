@@ -23,9 +23,8 @@ curl -s "${WII_ISO_RVZ_URL}" > ./data/wii-iso-rvz.json
 python ./scripts/fix_json.py data/gc-iso-rvz.json
 python ./scripts/fix_json.py data/wii-iso-rvz.json
 
-# datoso 2.x: the same tab plus column F (Override v2). A bad sheet keeps the last good v2 file and does not stop
-# the v1 files above.
-SYSTEMS_V2_URL="${SYSTEMS_URL/A1:E3000/A1:F3000}"
+# datoso 2.x: the SystemsV2 tab. A bad sheet keeps the last good v2 file and does not stop the v1 files above.
+SYSTEMS_V2_URL="${SYSTEMS_URL/Systems!A1:E3000/SystemsV2!A1:Z3000}"
 echo "Building the datoso 2.x systems JSON file..."
 raw_v2=$(mktemp)
 curl -s "${SYSTEMS_V2_URL}" > "${raw_v2}"
