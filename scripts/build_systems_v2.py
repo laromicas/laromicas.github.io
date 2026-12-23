@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build data/v2/systems.json (datoso 2.x) from the SystemsV2 tab.
 
-A row with an empty "DAT system" is a system: its folders and its settings. Any other row is an alias: a name found
-in DATs ("DAT company", "DAT system") that goes to the system in "Company" and "System" and takes its settings, except
-those the alias sets itself. "Fixed type" (yes): Type also wins over a type in the DAT's own name. Tag cells
-have "tag = value", several separated by ";".
+A row with an empty "Alias system" is a system: its folders and its settings. Any other row is an alias: a name
+found in DATs ("Alias company", "Alias system") that goes to the system in "Company" and "System" and takes its
+settings, except those the alias sets itself. "Fixed type" (yes): Type also wins over a type in the DAT's own name.
+Tag cells have "tag = value", several separated by ";".
 The sheet is checked first: on any error nothing is written, so the last good file stays online.
 """
 import json
@@ -12,8 +12,8 @@ import re
 import sys
 from pathlib import Path
 
-COLUMNS = ('Company', 'System', 'DAT company', 'DAT system', 'Collection', 'Suffix', 'Type', 'Fixed type', 'Tag type',
-           'Tag suffix')
+COLUMNS = ('Company', 'System', 'Alias company', 'Alias system', 'Collection', 'Suffix', 'Type', 'Fixed type',
+           'Tag type', 'Tag suffix')
 DEFAULT_SUFFIX = re.compile(r'Default suffix \((\w+)\)')  # one column per seed
 MIN_ROWS = 300  # fewer means a partial or empty answer from the API
 
@@ -41,12 +41,12 @@ def read_rows(values, errors):
         cells = dict.fromkeys(headers, '') | {header: text.strip() for header, text in zip(headers, raw)}
         if not any(cells.values()):
             continue
-        where = f'row {number} ({cells["DAT system"] or cells["System"]})'
+        where = f'row {number} ({cells["Alias system"] or cells["System"]})'
         if not cells['System']:
             errors.append(f'{where}: System is empty')
         rows.append({
             'where': where, 'target': (cells['Company'] or None, cells['System']),
-            'dat': (cells['DAT company'] or None, cells['DAT system']) if cells['DAT system'] else None,
+            'dat': (cells['Alias company'] or None, cells['Alias system']) if cells['Alias system'] else None,
             'collection': cells['Collection'], 'suffix': cells['Suffix'], 'type': cells['Type'],
             'fixed': cells['Fixed type'].lower() == 'yes',
             'empty_suffix': {match[1]: cells[header] for header in headers
@@ -56,8 +56,8 @@ def read_rows(values, errors):
         })
         if cells['Fixed type'].lower() not in ('', 'yes'):
             errors.append(f'{where}: Fixed type is "yes" or empty')
-        if not cells['DAT system'] and (cells['DAT company'] or cells['Collection'] or cells['Suffix']):
-            errors.append(f'{where}: DAT company, Collection and Suffix are only for aliases (fill DAT system)')
+        if not cells['Alias system'] and (cells['Alias company'] or cells['Collection'] or cells['Suffix']):
+            errors.append(f'{where}: Alias company, Collection and Suffix are only for aliases (fill Alias system)')
     return rows
 
 
