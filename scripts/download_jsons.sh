@@ -11,17 +11,25 @@ WII_ISO_RVZ_URL="https://sheets.googleapis.com/v4/spreadsheets/1LgU7uJOtVOUWYkdo
 cd $SCRIPT_DIR
 cd ..
 mkdir -p data
-echo "Downloading Systems JSON file from Google Sheets..."
-curl -s "${SYSTEMS_URL}" > ./data/systems.json
-echo "Downloading MIA JSON file from Google Sheets..."
-curl -s "${MIA_URL}" > ./data/mia.json
-echo "Downloading GC ISO RVZ JSON file from Google Sheets..."
-curl -s "${GC_ISO_RVZ_URL}" > ./data/gc-iso-rvz.json
-echo "Downloading Wii ISO RVZ JSON file from Google Sheets..."
-curl -s "${WII_ISO_RVZ_URL}" > ./data/wii-iso-rvz.json
 
-python ./scripts/fix_json.py data/gc-iso-rvz.json
-python ./scripts/fix_json.py data/wii-iso-rvz.json
+# Download a tab and replace the published file only when the answer is good.
+# update <name> <url> <file> [fix]
+update() {
+    echo "Downloading $1 JSON file from Google Sheets..."
+    local answer
+    answer=$(mktemp)
+    curl -s "$2" > "${answer}"
+    if python ./scripts/check_sheet.py "${answer}" "$3"; then
+        cat "${answer}" > "$3"
+        if [ "$4" = "fix" ]; then python ./scripts/fix_json.py "$3"; fi
+    fi
+    rm -f "${answer}"
+}
+
+update "Systems" "${SYSTEMS_URL}" data/systems.json
+update "MIA" "${MIA_URL}" data/mia.json
+update "GC ISO RVZ" "${GC_ISO_RVZ_URL}" data/gc-iso-rvz.json fix
+update "Wii ISO RVZ" "${WII_ISO_RVZ_URL}" data/wii-iso-rvz.json fix
 
 # datoso 2.x: the SystemsV2 tab. A bad sheet keeps the last good v2 file and does not stop the v1 files above.
 SYSTEMS_V2_URL="${SYSTEMS_URL/Systems!A1:E3000/SystemsV2!A1:Z3000}"

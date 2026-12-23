@@ -69,7 +69,10 @@ def output_row(row, system):
     if row['dat']:
         override |= {'company': row['target'][0], 'system': row['target'][1], 'collection': row['collection'],
                      'suffix': row['suffix']}
-    if override := {key: value for key, value in override.items() if value}:
+    override = {key: value for key, value in override.items() if value}
+    if company and not row['target'][0]:
+        override['company'] = ''  # the DAT names a company, the system has none
+    if override:
         out['override'] = override
     merged = {key: system[key] | row[key] for key in ('empty_suffix', 'tag_type', 'tag_suffix')}
     if_suffix = {}
